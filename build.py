@@ -10,7 +10,7 @@ HERE = Path(__file__).parent
 OUT = HERE / "assets"
 USER = os.environ.get("PROFILE_USER", "AhmedRaisi")
 FONT = base64.b64encode((OUT / "font.woff2").read_bytes()).decode()
-FACE = f"@font-face{{font-family:D;font-weight:100 1000;src:url(data:font/woff2;base64,{FONT}) format('woff2')}}text{{font-family:D,system-ui,sans-serif}}"
+FACE = f"@font-face{{font-family:D;font-weight:100 1000;src:url(data:font/woff2;base64,{FONT}) format('woff2')}}text{{font-family:D,system-ui,sans-serif;text-rendering:geometricPrecision}}"
 CALM = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}"
 W, H = 1280, 760
 
