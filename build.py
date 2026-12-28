@@ -118,38 +118,74 @@ def city(c, cal):
     return "".join(out), "".join(flip), max(tall, default=None)
 
 
+def solid(name, night, x, y, r):
+    """The real mark, laid exactly over the drones."""
+    marks = json.loads((HERE / "parts/logos.json").read_text())
+    if name == "sajel":
+        return f'<clipPath id="tick"><path clip-rule="evenodd" d="{marks["sajel"]["edge"]}"/></clipPath><g transform="translate({x - r} {y - r}) scale({r / 150:.4f})"><g clip-path="url(#tick)"><image width="300" height="300" href="{marks["sajel"]["night" if night else "day"]}"/></g></g>'
+    if name == "orbit":
+        k = r * 2 / 59
+        return f'<g transform="translate({x} {y}) scale({k:.4f}) translate(-31 -34)"><circle cx="31" cy="34" r="23" fill="none" stroke="url(#orb)" stroke-width="13"/><circle cx="50.5" cy="14.5" r="6.5" fill="url(#orb)"/></g>'
+    if name == "almni":
+        k = r * 2 / 99.24
+        return f'<path transform="translate({x} {y}) scale({k:.4f}) translate(-50 -50)" fill-rule="evenodd" d="{marks["almni"]}" fill="{"#dfff3f" if night else "#2b36ff"}"/>'
+    k = r * 2 / 121.29
+    return f'<g transform="translate({x} {y}) scale({k:.4f}) translate(-60.64 -60.64)"><path fill-rule="evenodd" d="M60.64 0a60.64 60.64 0 1 0 .01 0zM39.18 39.18h42.93v42.93h-42.93z" fill="{"#ffffff" if night else "#002b57"}"/><path d="M82.11 82.11l-37.14 37.12c-20.9-5.56-37.37-22.02-42.93-42.94l37.14-37.11v42.93z" fill="#cb5b2b"/></g>'
+
+
 def drones(c, x, y, r, turn):
-    """Drones over the town. They make one mark after the other."""
+    """Drones over the town: they fly in, lock into a mark, the mark lights up, they leave."""
     shapes = json.loads((HERE / "parts/drones.json").read_text())
     order, rnd, css, out = list(shapes), random.Random(3), [], []
-    def tint(k):
+    night, step = c["night"], 100 / len(shapes)
+    air = "#ffffff" if night else "#0b6b50"
+
+    def tint(name, k):
         n = int(k[1:], 16)
         rgb = [n >> 16, n >> 8 & 255, n & 255]
-        light = rgb[0] * .3 + rgb[1] * .59 + rgb[2] * .11
-        if c["night"]:
-            if rgb[2] > rgb[0] + 40:
-                return "#ffffff"
-            if light < 95 and rgb[1] >= rgb[0]:
-                return "#27c98a"
-        elif k == "#dfff3f":
-            return "#2b36ff"
-        elif min(rgb) > 225:
-            return "#ffffff"
+        if name == "almni":
+            return "#dfff3f" if night else "#2b36ff"
+        if name == "dil":
+            return "#cb5b2b" if rgb[0] > 120 else ("#ffffff" if night else "#002b57")
+        if name == "sajel" and night:
+            return "#16966a" if sum(rgb) < 190 else "#5ccd7a" if sum(rgb) < 330 else "#baf08c"
         return k
-    step = 100 / len(order)
-    for i in range(len(shapes[order[0]])):
-        a, b = rnd.random() * 2.2, 3.2 + rnd.random() * 2.4
+
+    def put(px, py):
+        return f"transform:translate({x + px * r:.0f}px,{y + py * r:.0f}px)"
+
+    # In the air between two marks they circle the place where the next one forms.
+    routes = []
+    for name in order:
+        spots = sorted(shapes[name], key=lambda s: math.atan2(s[1], s[0]))
+        routes.append(spots)
+    count = len(routes[0])
+    for i in range(count):
         frames = []
         for n, name in enumerate(order):
-            px, py, k = shapes[name][i]
-            at = f"transform:translate({x + px * r:.0f}px,{y + py * r:.0f}px);fill:{tint(k)}"
-            frames.append(f"{(n * step + (b if n else 0)):.1f}%,{((n + 1) * step + a if n < len(order) - 1 else 100 - 5.8 + a):.1f}%{{{at}}}")
-        px, py, k = shapes[order[0]][i]
-        frames.append(f"100%{{transform:translate({x + px * r:.0f}px,{y + py * r:.0f}px);fill:{tint(k)}}}")
+            px, py, k = routes[n][i]
+            s, turnby = n * step, 1.5
+            a = math.atan2(py, px) - turnby
+            far = 1.02 + rnd.random() ** 2 * .42
+            come, go = 2.6 + rnd.random() * 2.6, 20.6 + rnd.random() * 1.2
+            out_there = put(math.cos(a) * far, math.sin(a) * far * .94)
+            if not n:
+                first = f"{out_there};fill:{air}"
+            frames.append(f"{s:.1f}%{{{out_there};fill:{air}}}{s + come:.1f}%{{{put(px, py)}}}{s + 5.4:.1f}%{{fill:{air}}}{s + 6.3:.1f}%{{fill:{tint(name, k)}}}{s + go:.1f}%{{{put(px, py)};fill:{tint(name, k)}}}")
+        frames.append(f"100%{{{first}}}")
+        px, py, k = routes[0][i]
         css.append(f"@keyframes d{i}{{{''.join(frames)}}}")
-        out.append(f'<circle r="{r * .037:.1f}" style="animation-name:d{i};transform:translate({x + px * r:.0f}px,{y + py * r:.0f}px)" fill="{tint(k)}"/>')
-    glow = f'<circle cx="{x}" cy="{y}" r="{r * 1.7:.0f}" fill="url(#halo)"/>' if c["night"] else ""
-    return f'<style>.dr circle{{animation:{turn}s cubic-bezier(.6,0,.25,1) infinite}}{"".join(css)}</style>{glow}<g class="dr">{"".join(out)}</g>'
+        out.append(f'<circle r="{r * .023:.1f}" style="animation-name:d{i};{put(px, py)}" fill="{tint(order[0], k)}"/>')
+    marks = "".join(f'<g class="so" style="animation-delay:{n * turn / 4 - turn if n else 0:.2f}s{"" if n else ";opacity:1"}">{solid(name, night, x, y, r)}</g>' for n, name in enumerate(order))
+    glow = f'<circle class="hg" cx="{x}" cy="{y}" r="{r * 1.75:.0f}" fill="url(#halo)"/>' if night else ""
+    ring = f'<circle class="rg" cx="{x}" cy="{y}" r="{r}" fill="none" stroke="{air}" stroke-width="3"/>'
+    q = turn / 4
+    return f"""<style>.dr circle{{animation:{turn}s cubic-bezier(.5,0,.15,1) infinite}}
+.dr{{animation:dr {q}s linear infinite}}@keyframes dr{{0%,30.5%,79%,100%{{opacity:1}}33%,76%{{opacity:0}}}}
+.so{{opacity:0;animation:so {turn}s linear infinite}}@keyframes so{{0%,6%{{opacity:0}}7.6%,19.8%{{opacity:1}}20.9%,100%{{opacity:0}}}}
+.rg{{opacity:0;transform-origin:{x}px {y}px;animation:rg {q}s cubic-bezier(.1,.7,.3,1) infinite}}@keyframes rg{{0%,23%{{opacity:0;transform:scale(.9)}}25%{{opacity:.55}}48%,100%{{opacity:0;transform:scale(1.42)}}}}
+.hg{{transform-origin:{x}px {y}px;animation:hg {q}s ease-in-out infinite}}@keyframes hg{{0%,16%,94%,100%{{opacity:.35}}28%{{opacity:1.6;transform:scale(1.12)}}40%,80%{{opacity:1;transform:none}}}}
+{"".join(css)}</style><defs><linearGradient id="orb" x1="78%" y1="6%" x2="22%" y2="94%"><stop stop-color="#FBBF24"/><stop offset=".45" stop-color="#F97316"/><stop offset="1" stop-color="#B91C1C"/></linearGradient></defs>{glow}<g class="dr">{"".join(out)}</g>{marks}{ring}"""
 
 
 def dhow(c):
@@ -182,7 +218,7 @@ def scene(c, cal, phone=False):
     lines = [("Sajel", "One place for a team\u2019s work"), ("Orbit", "Where Oman trades next"), ("Almni", "Learn without limits"), ("Diligion", "Where diligence meets vision")]
     wide = [494, 464, 402, 556]
     T = 24
-    show = drones(c, *((left + 152, 204, 102) if phone else (852, 150, 116)), T)
+    show = drones(c, *((left + 160, 206, 108) if phone else (850, 156, 126)), T)
     words = "".join(f'<g class="ln" style="animation-delay:{i * T / 4 - T if i else -T:.2f}s{"" if i else ";opacity:1"}"><rect class="hl" style="animation-delay:{i * T / 4 - T:.2f}s" x="64" y="186" width="{wide[i]}" height="50" rx="11" fill="#ffd22e"/><text x="80" y="221" font-size="30" font-weight="650" letter-spacing="-.4" fill="#0b1a14">{t[0]}<tspan dx="14" font-weight="480">{t[1]}</tspan></text></g>' for i, t in enumerate(lines))
     glints = "".join(f'<rect class="gl" style="animation-delay:{-rnd.random() * 6:.1f}s" x="{rnd.random() * W:.0f}" y="{634 + rnd.random() * 118:.0f}" width="{16 + rnd.random() * 60:.0f}" height="1.6" rx="1" fill="{"#ffd97a" if c["night"] else "#ffffff"}" opacity=".5"/>' for _ in range(64))
     mark = ""
